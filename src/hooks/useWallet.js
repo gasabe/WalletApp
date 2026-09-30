@@ -1,0 +1,47 @@
+import { useCallback, useEffect, useState } from "react";
+import { walletRepository } from "../services/localStorageRepository";
+
+export function useWallet() {
+  const [data, setData] = useState({
+    transactions: [],
+    accounts: [],
+    categories: [],
+  });
+  const [error, setError] = useState("");
+  const refresh = useCallback(async () => {
+    try {
+      const [transactions, accounts, categories] = await Promise.all(
+        Object.values(walletRepository).map((repo) => repo.getAll()),
+      );
+      setData({ transactions, accounts, categories });
+      setError("");
+    } catch {
+      setError(
+        "No se pudieron cargar tus datos. Revisá el almacenamiento del navegador.",
+      );
+    }
+  }, []);
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+  const mutate = async (collection, action, ...args) => {
+    try {
+      await walletRepository[collection][action](...args);
+      await refresh();
+      return true;
+    } catch {
+      setError(
+        "No se pudo guardar el cambio. Revisá el almacenamiento disponible.",
+      );
+      return false;
+    }
+  };
+  return {
+    ...data,
+    error,
+    refresh,
+    add: (c, x) => mutate(c, "create", x),
+    update: (c, key, x) => mutate(c, "update", key, x),
+    remove: (c, key) => mutate(c, "remove", key),
+  };
+}
