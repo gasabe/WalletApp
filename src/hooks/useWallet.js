@@ -22,8 +22,29 @@ export function useWallet() {
     }
   }, []);
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    let active = true;
+    const load = async () => {
+      try {
+        const [transactions, accounts, categories] = await Promise.all(
+          Object.values(walletRepository).map((repo) => repo.getAll()),
+        );
+        if (active) {
+          setData({ transactions, accounts, categories });
+          setError("");
+        }
+      } catch {
+        if (active) {
+          setError(
+            "No se pudieron cargar tus datos. RevisÃ¡ el almacenamiento del navegador.",
+          );
+        }
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, []);
   const mutate = async (collection, action, ...args) => {
     try {
       await walletRepository[collection][action](...args);

@@ -29,6 +29,7 @@ Vite muestra en la terminal la dirección local para abrir la aplicación. Para 
 - Cuentas de banco, efectivo y billeteras digitales con saldo derivado de su saldo inicial y movimientos.
 - Categorías de ingresos y gastos administrables por separado.
 - Diseño adaptable a pantallas pequeñas y grandes, confirmación al eliminar y avisos de guardado.
+- Modo claro y oscuro, con la preferencia recordada en el navegador.
 
 La aplicación abre sin datos de ejemplo. Creá primero una cuenta y categorías para comenzar a registrar movimientos.
 

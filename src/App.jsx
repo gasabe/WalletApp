@@ -29,18 +29,39 @@ const signed = (t) => (t.type === "income" ? 1 : -1);
 function App() {
   const wallet = useWallet();
   const [toast, setToast] = useState("");
+  const [theme, setTheme] = useState(() => {
+    try {
+      return localStorage.getItem("walletapp.theme") || "light";
+    } catch {
+      return "light";
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem("walletapp.theme", theme);
+    } catch {
+      // The selected theme remains active for this session.
+    }
+  }, [theme]);
   const notify = (message) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 2600);
   };
   return (
     <BrowserRouter>
-      <Shell wallet={wallet} notify={notify} toast={toast} />
+      <Shell
+        wallet={wallet}
+        notify={notify}
+        toast={toast}
+        theme={theme}
+        onToggleTheme={() => setTheme((current) => current === "light" ? "dark" : "light")}
+      />
     </BrowserRouter>
   );
 }
 
-function Shell({ wallet, notify, toast }) {
+function Shell({ wallet, notify, toast, theme, onToggleTheme }) {
   const location = useLocation();
   const navigate = useNavigate();
   const title =
@@ -102,8 +123,18 @@ function Shell({ wallet, notify, toast }) {
                 month: "short",
               }).format(new Date())}
             </span>
+            <button
+              className="theme-toggle"
+              type="button"
+              onClick={onToggleTheme}
+              aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
+              title={theme === "dark" ? "Modo claro" : "Modo oscuro"}
+            >
+              {theme === "dark" ? "☀" : "☾"}
+            </button>
             <button className="button primary compact" onClick={addTransaction}>
-              <span>＋</span> Nuevo movimiento
+              <span className="button-plus" aria-hidden="true">+</span>
+              Nuevo movimiento
             </button>
           </div>
         </header>
@@ -215,7 +246,6 @@ function Dashboard({ wallet, onCreate }) {
     "#e9788e",
     "#71b8cd",
   ];
-  const max = Math.max(income, expense, 1);
   const monthly = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(year, month - 5 + i, 1);
     const set = wallet.transactions.filter((t) => {
@@ -245,7 +275,8 @@ function Dashboard({ wallet, onCreate }) {
         description={`Este es el resumen de tus finanzas en ${monthLabel(now)}.`}
         action={
           <button className="button primary" onClick={onCreate}>
-            ＋ Registrar movimiento
+            <span className="button-plus" aria-hidden="true">+</span>
+            Registrar movimiento
           </button>
         }
       />
@@ -510,12 +541,11 @@ function Transactions({ wallet, notify }) {
     from: "",
     to: "",
   });
-  const [editing, setEditing] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const [editing, setEditing] = useState(() => (location.state?.create ? {} : null));
   useEffect(() => {
     if (location.state?.create) {
-      setEditing({});
       navigate(location.pathname, { replace: true, state: null });
     }
   }, [location.state, navigate, location.pathname]);
