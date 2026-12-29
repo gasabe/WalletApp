@@ -6,14 +6,15 @@ export function useWallet() {
     transactions: [],
     accounts: [],
     categories: [],
+    recurringItems: [],
   });
   const [error, setError] = useState("");
   const refresh = useCallback(async () => {
     try {
-      const [transactions, accounts, categories] = await Promise.all(
+      const [transactions, accounts, categories, recurringItems] = await Promise.all(
         Object.values(walletRepository).map((repo) => repo.getAll()),
       );
-      setData({ transactions, accounts, categories });
+      setData({ transactions, accounts, categories, recurringItems });
       setError("");
     } catch {
       setError(
@@ -25,11 +26,11 @@ export function useWallet() {
     let active = true;
     const load = async () => {
       try {
-        const [transactions, accounts, categories] = await Promise.all(
+        const [transactions, accounts, categories, recurringItems] = await Promise.all(
           Object.values(walletRepository).map((repo) => repo.getAll()),
         );
         if (active) {
-          setData({ transactions, accounts, categories });
+          setData({ transactions, accounts, categories, recurringItems });
           setError("");
         }
       } catch {

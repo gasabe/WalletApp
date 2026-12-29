@@ -14,6 +14,7 @@ import "./App.css";
 const nav = [
   ["/", "◫", "Resumen"],
   ["/transactions", "↕", "Movimientos"],
+  ["/recurrents", "↻", "Recurrentes"],
   ["/accounts", "▣", "Cuentas"],
   ["/categories", "◈", "Categorías"],
 ];
@@ -68,6 +69,56 @@ function Shell({ wallet, notify, toast, theme, onToggleTheme }) {
     nav.find(([path]) => path === location.pathname)?.[2] || "WalletApp";
   const addTransaction = () =>
     navigate("/transactions", { state: { create: true } });
+  const registerRecurring = (recurringId) =>
+    navigate("/transactions", { state: { create: true, recurringId } });
+  const shareSummary = async () => {
+    const now = new Date();
+    const monthTx = wallet.transactions.filter((transaction) => {
+      const date = new Date(`${transaction.date}T12:00:00`);
+      return date.getMonth() === now.getMonth() &&
+        date.getFullYear() === now.getFullYear() &&
+        wallet.accounts.find((account) => account.id === transaction.accountId)?.currency !== "USD";
+    });
+    const income = monthTx.filter((item) => item.type === "income").reduce((sum, item) => sum + item.amount, 0);
+    const expenses = monthTx.filter((item) => item.type === "expense").reduce((sum, item) => sum + item.amount, 0);
+    const byCategory = wallet.categories
+      .filter((category) => category.type === "expense")
+      .map((category) => ({
+        name: category.name,
+        amount: monthTx.filter((item) => item.type === "expense" && item.categoryId === category.id).reduce((sum, item) => sum + item.amount, 0),
+      }))
+      .filter((category) => category.amount > 0)
+      .sort((a, b) => b.amount - a.amount);
+    const lines = [
+      `📊 RESUMEN DE ${monthLabel(now).toLocaleUpperCase("es-AR")}`,
+      "",
+      `💰 Ingresos: ${formatMoney(income)}`,
+      `🧾 Gastos: ${formatMoney(expenses)}`,
+      `✨ Disponible del mes: ${formatMoney(income - expenses)}`,
+    ];
+    if (byCategory.length) {
+      lines.push("", "Gastos por categoría:", ...byCategory.map((item) => `• ${item.name}: ${formatMoney(item.amount)}`));
+    }
+    lines.push("", "WalletApp · Resumen mensual");
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(lines.join("\n"));
+      } else {
+        const field = document.createElement("textarea");
+        field.value = lines.join("\n");
+        field.style.position = "fixed";
+        field.style.opacity = "0";
+        document.body.append(field);
+        field.select();
+        const copied = document.execCommand("copy");
+        field.remove();
+        if (!copied) throw new Error("Clipboard unavailable");
+      }
+      notify("Resumen copiado. Ya podés pegarlo en WhatsApp.");
+    } catch {
+      notify("No se pudo copiar el resumen. Probá desde una conexión segura.");
+    }
+  };
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -143,11 +194,15 @@ function Shell({ wallet, notify, toast, theme, onToggleTheme }) {
           <Routes>
             <Route
               path="/"
-              element={<Dashboard wallet={wallet} onCreate={addTransaction} />}
+              element={<Dashboard wallet={wallet} onCreate={addTransaction} onShare={shareSummary} onRegister={registerRecurring} />}
             />
             <Route
               path="/transactions"
               element={<Transactions wallet={wallet} notify={notify} />}
+            />
+            <Route
+              path="/recurrents"
+              element={<RecurringItems wallet={wallet} notify={notify} onRegister={registerRecurring} />}
             />
             <Route
               path="/accounts"
@@ -159,7 +214,7 @@ function Shell({ wallet, notify, toast, theme, onToggleTheme }) {
             />
             <Route
               path="*"
-              element={<Dashboard wallet={wallet} onCreate={addTransaction} />}
+              element={<Dashboard wallet={wallet} onCreate={addTransaction} onShare={shareSummary} onRegister={registerRecurring} />}
             />
           </Routes>
         </div>
@@ -198,7 +253,7 @@ function Metric({ label, value, note, tone, icon }) {
     </div>
   );
 }
-function Dashboard({ wallet, onCreate }) {
+function Dashboard({ wallet, onCreate, onShare, onRegister }) {
   const now = new Date();
   const month = now.getMonth();
   const year = now.getFullYear();
@@ -267,6 +322,13 @@ function Dashboard({ wallet, onCreate }) {
     };
   });
   const chartMax = Math.max(...monthly.flatMap((x) => [x.in, x.out]), 1);
+  const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
+  const hasActivity = wallet.transactions.length > 0;
+  const setupSteps = [
+    { label: "Crear una cuenta", done: wallet.accounts.length > 0, to: "/accounts", hint: "Banco, efectivo o billetera" },
+    { label: "Elegir categorías", done: wallet.categories.length > 0, to: "/categories", hint: "Para ordenar ingresos y gastos" },
+    { label: "Configurar recurrentes", done: wallet.recurringItems.length > 0, to: "/recurrents", hint: "Sueldo, alquiler y más" },
+  ];
   return (
     <>
       <PageHeading
@@ -274,12 +336,46 @@ function Dashboard({ wallet, onCreate }) {
         title="Hola, bienvenido 👋"
         description={`Este es el resumen de tus finanzas en ${monthLabel(now)}.`}
         action={
-          <button className="button primary" onClick={onCreate}>
-            <span className="button-plus" aria-hidden="true">+</span>
-            Registrar movimiento
-          </button>
+          <div className="dashboard-actions">
+            <button className="button outline" onClick={onShare}>
+              <span aria-hidden="true">↗</span> Compartir resumen
+            </button>
+            <button className="button primary" onClick={onCreate}>
+              <span className="button-plus" aria-hidden="true">+</span>
+              Registrar movimiento
+            </button>
+          </div>
         }
       />
+      {!hasActivity && (
+        <section className="start-panel">
+          <div className="start-panel-heading">
+            <div>
+              <span className="eyebrow">PRIMEROS PASOS</span>
+              <h2>Prepará WalletApp a tu manera</h2>
+              <p>Podés completar esto de a poco. Cada paso te lleva directo a donde empezar.</p>
+            </div>
+            <span className="setup-count">{setupSteps.filter((step) => step.done).length} de 3</span>
+          </div>
+          <div className="setup-steps">
+            {setupSteps.map((step, index) => (
+              <NavLink className={`setup-step ${step.done ? "done" : ""}`} to={step.to} key={step.to}>
+                <span className="setup-step-number">{step.done ? "✓" : index + 1}</span>
+                <span className="setup-step-copy"><strong>{step.label}</strong><small>{step.done ? "Listo" : step.hint}</small></span>
+                <span className="setup-step-arrow">→</span>
+              </NavLink>
+            ))}
+          </div>
+          <div className="start-panel-footer">
+            <span>También podés registrar un movimiento manualmente.</span>
+            <button className="button primary" onClick={onCreate}><span className="button-plus" aria-hidden="true">+</span> Registrar movimiento</button>
+          </div>
+        </section>
+      )}
+      {!!wallet.recurringItems.length && (
+        <RecurringOverview wallet={wallet} monthKey={monthKey} onRegister={onRegister} />
+      )}
+      {hasActivity && <>
       {!wallet.accounts.length && (
         <div className="onboarding">
           <div className="onboarding-mark">✦</div>
@@ -437,9 +533,50 @@ function Dashboard({ wallet, onCreate }) {
           />
         )}
       </section>
+      </>}
     </>
   );
 }
+function recurringEntryAt(item, monthKey) {
+  return [...(item.amountHistory || [])]
+    .filter((entry) => entry.effectiveMonth <= monthKey)
+    .sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth))
+    .at(-1);
+}
+
+function recurringAmountAt(item, monthKey) {
+  return recurringEntryAt(item, monthKey)?.amount ?? 0;
+}
+
+function RecurringOverview({ wallet, monthKey, onRegister }) {
+  const plans = wallet.recurringItems.filter((item) => item.active !== false);
+  if (!plans.length) return null;
+  return (
+    <section className="panel recurring-overview">
+      <div className="panel-heading">
+        <div><h2>Este mes</h2><p>Ingresos y gastos que suelen repetirse</p></div>
+        <NavLink to="/recurrents" className="text-link">Ver recurrentes →</NavLink>
+      </div>
+      <div className="recurring-overview-list">
+        {plans.slice(0, 4).map((item) => {
+          const registered = wallet.transactions.some((transaction) => transaction.recurringItemId === item.id && transaction.date.slice(0, 7) === monthKey);
+          const category = wallet.categories.find((entry) => entry.id === item.categoryId);
+          const startsLater = Boolean(item.amountHistory?.length) && !recurringEntryAt(item, monthKey);
+          const firstEntry = [...(item.amountHistory || [])].sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth))[0];
+          return (
+            <div className="recurring-overview-row" key={item.id}>
+              <span className={`recurring-type-icon ${item.type}`}>{item.type === "income" ? "↗" : "↙"}</span>
+              <div className="recurring-overview-name"><strong>{item.name}</strong><small>{category?.name || "Sin categoría"}</small></div>
+              <strong className="recurring-overview-amount">{startsLater ? `Desde ${monthLabel(new Date(`${firstEntry.effectiveMonth}-01T12:00:00`))}` : formatMoney(recurringAmountAt(item, monthKey))}</strong>
+              {registered ? <span className="registered-pill">✓ Registrado</span> : startsLater ? <span className="scheduled-pill">Programado</span> : <button className="button outline recurring-register" onClick={() => onRegister(item.id)}>Registrar</button>}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function EmptyMini({ title, text }) {
   return (
     <div className="empty-mini">
@@ -543,7 +680,9 @@ function Transactions({ wallet, notify }) {
   });
   const location = useLocation();
   const navigate = useNavigate();
-  const [editing, setEditing] = useState(() => (location.state?.create ? {} : null));
+  const [editing, setEditing] = useState(() => location.state?.create
+    ? { prefill: location.state.recurringId || null }
+    : null);
   useEffect(() => {
     if (location.state?.create) {
       navigate(location.pathname, { replace: true, state: null });
@@ -670,6 +809,7 @@ function Transactions({ wallet, notify }) {
       {editing && (
         <TransactionModal
           initial={editing.id ? editing : null}
+          prefill={editing.prefill ? wallet.recurringItems.find((item) => item.id === editing.prefill) : null}
           wallet={wallet}
           onClose={() => setEditing(null)}
           onSaved={(message) => {
@@ -682,17 +822,18 @@ function Transactions({ wallet, notify }) {
   );
 }
 
-function TransactionModal({ initial, wallet, onClose, onSaved }) {
+function TransactionModal({ initial, prefill, wallet, onClose, onSaved }) {
   const [form, setForm] = useState(
     initial
       ? { ...initial, amount: (initial.amount / 100).toFixed(2) }
       : {
-          type: "expense",
-          description: "",
-          amount: "",
-          categoryId: "",
-          accountId: wallet.accounts[0]?.id || "",
+          type: prefill?.type || "expense",
+          description: prefill?.name || "",
+          amount: prefill ? (recurringAmountAt(prefill, today().slice(0, 7)) / 100).toFixed(2) : "",
+          categoryId: prefill?.categoryId || "",
+          accountId: prefill?.accountId || wallet.accounts[0]?.id || "",
           date: today(),
+          recurringItemId: prefill?.id || "",
         },
   );
   const [saving, setSaving] = useState(false);
@@ -702,7 +843,7 @@ function TransactionModal({ initial, wallet, onClose, onSaved }) {
     setForm((prev) => ({
       ...prev,
       [key]: value,
-      ...(key === "type" ? { categoryId: "" } : {}),
+      ...(key === "type" ? { categoryId: "", recurringItemId: "" } : {}),
     }));
   const submit = async (e) => {
     e.preventDefault();
@@ -726,6 +867,7 @@ function TransactionModal({ initial, wallet, onClose, onSaved }) {
     const record = {
       ...form,
       amount,
+      recurringItemId: form.recurringItemId || undefined,
       createdAt: initial?.createdAt || new Date().toISOString(),
     };
     const ok = initial
@@ -854,6 +996,142 @@ function TransactionModal({ initial, wallet, onClose, onSaved }) {
       </form>
     </Modal>
   );
+}
+
+function RecurringItems({ wallet, notify, onRegister }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const categoryFilter = new URLSearchParams(location.search).get("category");
+  const createFromCategory = new URLSearchParams(location.search).has("create");
+  const [editing, setEditing] = useState(() => createFromCategory
+    ? { categoryId: categoryFilter || "", type: wallet.categories.find((category) => category.id === categoryFilter)?.type || "expense" }
+    : null);
+  useEffect(() => {
+    if (createFromCategory) navigate(`/recurrents${categoryFilter ? `?category=${categoryFilter}` : ""}`, { replace: true, state: null });
+  }, [categoryFilter, createFromCategory, navigate]);
+  const [amountTarget, setAmountTarget] = useState(null);
+  const currentMonth = today().slice(0, 7);
+  const sorted = [...wallet.recurringItems]
+    .filter((item) => !categoryFilter || item.categoryId === categoryFilter)
+    .sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const remove = async (item) => {
+    if (wallet.transactions.some((transaction) => transaction.recurringItemId === item.id)) {
+      notify("Este recurrente ya tiene movimientos. Podés editarlo para conservar el historial.");
+      return;
+    }
+    if (window.confirm(`¿Eliminar “${item.name}” y su historial de importes?`) && await wallet.remove("recurringItems", item.id)) {
+      notify("Recurrente eliminado");
+    }
+  };
+  return (
+    <>
+      <PageHeading
+        eyebrow="MES A MES"
+        title="Recurrentes"
+        description={categoryFilter ? `Conceptos recurrentes de ${wallet.categories.find((category) => category.id === categoryFilter)?.name || "esta categoría"}.` : "Seguí cómo cambian tus ingresos y gastos habituales, y registralos cuando ocurran."}
+        action={<button className="button primary" onClick={() => setEditing({})}><span className="button-plus" aria-hidden="true">+</span> Nuevo recurrente</button>}
+      />
+      <div className="recurring-intro"><span className="recurring-intro-icon">↻</span><p>El importe de referencia no crea movimientos por sí solo. Cuando cobres o pagues, registralo desde acá; así queda en tu historial real.</p></div>
+      {sorted.length ? (
+        <div className="recurring-card-list">
+          {sorted.map((item) => {
+            const history = [...(item.amountHistory || [])].sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth));
+            const latest = history.at(-1);
+            const previous = history.at(-2);
+            const change = previous?.amount > 0 ? ((latest.amount - previous.amount) / previous.amount) * 100 : null;
+            const registered = wallet.transactions.some((transaction) => transaction.recurringItemId === item.id && transaction.date.slice(0, 7) === currentMonth);
+            const startsLater = Boolean(history.length) && !recurringEntryAt(item, currentMonth);
+            const category = wallet.categories.find((entry) => entry.id === item.categoryId);
+            return (
+              <article className="panel recurring-card" key={item.id}>
+                <div className="recurring-card-main">
+                  <span className={`recurring-type-icon ${item.type}`}>{item.type === "income" ? "↗" : "↙"}</span>
+                  <div className="recurring-card-title"><div><h2>{item.name}</h2><span className="recurring-category">{category?.name || "Categoría eliminada"}</span></div><span className={`recurring-kind ${item.type}`}>{item.type === "income" ? "Ingreso mensual" : "Gasto mensual"}</span></div>
+                  <div className="recurring-card-amount"><strong>{formatMoney(latest?.amount || 0)}</strong><small>{startsLater ? `Empieza en ${monthLabel(new Date(`${latest.effectiveMonth}-01T12:00:00`))}` : "Referencia actual"}</small></div>
+                </div>
+                <div className="recurring-card-bottom">
+                  <div className="recurring-change">{previous ? <><span className={change === 0 ? "change-same" : change > 0 ? "change-up" : "change-down"}>{change === 0 ? "Sin cambios" : `${change > 0 ? "↗" : "↘"} ${Math.abs(change).toFixed(1)}%`}</span><span>vs. {formatMoney(previous.amount)} en {monthLabel(new Date(`${previous.effectiveMonth}-01T12:00:00`))}</span></> : <span>Primer importe guardado{latest ? ` · desde ${monthLabel(new Date(`${latest.effectiveMonth}-01T12:00:00`))}` : ""}</span>}</div>
+                  <div className="recurring-card-actions">
+                    <button className="button ghost" onClick={() => setAmountTarget(item)}>Actualizar importe</button>
+                    {registered ? <span className="registered-pill">✓ Registrado este mes</span> : startsLater ? <span className="scheduled-pill">Programado para más adelante</span> : <button className="button primary" onClick={() => onRegister(item.id)}>Registrar este mes</button>}
+                    <div className="row-actions"><button title="Editar recurrente" onClick={() => setEditing(item)}>✎</button><button title="Eliminar recurrente" onClick={() => remove(item)}>×</button></div>
+                  </div>
+                </div>
+                {history.length > 1 && <details className="recurring-history"><summary>Ver evolución de importes ({history.length})</summary><div className="history-list">{history.map((entry, index) => { const prior = history[index - 1]; const percent = prior?.amount ? ((entry.amount - prior.amount) / prior.amount) * 100 : null; return <div className="history-row" key={entry.id || entry.effectiveMonth}><span>{monthLabel(new Date(`${entry.effectiveMonth}-01T12:00:00`))}</span><strong>{formatMoney(entry.amount)}</strong><small>{percent === null ? "Inicio" : `${percent >= 0 ? "+" : "−"}${Math.abs(percent).toFixed(1)}%`}</small></div>; })}</div></details>}
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        <section className="panel"><EmptyState icon="↻" title="Todavía no guardaste recurrentes" text="Agregá un ingreso o gasto mensual para empezar a seguir su evolución." action={<button className="button outline" onClick={() => setEditing({})}><span className="button-plus" aria-hidden="true">+</span> Crear recurrente</button>} /></section>
+      )}
+      {editing && <RecurringModal initial={editing.id ? editing : null} defaults={editing.id ? null : editing} wallet={wallet} onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); notify(message); }} />}
+      {amountTarget && <RecurringAmountModal item={amountTarget} wallet={wallet} onClose={() => setAmountTarget(null)} onSaved={(message) => { setAmountTarget(null); notify(message); }} />}
+    </>
+  );
+}
+
+function RecurringModal({ initial, defaults, wallet, onClose, onSaved }) {
+  const [form, setForm] = useState(() => initial ? { name: initial.name, type: initial.type, categoryId: initial.categoryId } : { name: "", type: defaults?.type || "expense", categoryId: defaults?.categoryId || "" });
+  const [amount, setAmount] = useState(initial ? String((initial.amountHistory?.at(-1)?.amount || 0) / 100) : "");
+  const [effectiveMonth, setEffectiveMonth] = useState(today().slice(0, 7));
+  const [problem, setProblem] = useState("");
+  const categories = wallet.categories.filter((category) => category.type === form.type);
+  const submit = async (event) => {
+    event.preventDefault();
+    setProblem("");
+    if (!categories.length) { setProblem(`Primero creá una categoría de ${form.type === "income" ? "ingreso" : "gasto"}.`); return; }
+    const amountCents = parseMoney(amount);
+    if (amountCents <= 0) { setProblem("Ingresá un importe mayor a cero."); return; }
+    if (initial && wallet.transactions.some((transaction) => transaction.recurringItemId === initial.id) && form.type !== initial.type) {
+      setProblem("No podés cambiar el tipo de un recurrente que ya tiene movimientos."); return;
+    }
+    let ok;
+    if (initial) {
+      ok = await wallet.update("recurringItems", initial.id, { name: form.name.trim(), type: form.type, categoryId: form.categoryId });
+    } else {
+      ok = await wallet.add("recurringItems", {
+        id: id(), name: form.name.trim(), type: form.type, categoryId: form.categoryId, frequency: "monthly", active: true,
+        createdAt: new Date().toISOString(), amountHistory: [{ id: id(), amount: amountCents, effectiveMonth, createdAt: new Date().toISOString() }],
+      });
+    }
+    if (ok) onSaved(initial ? "Recurrente actualizado" : "Recurrente creado");
+    else setProblem("No se pudo guardar el recurrente.");
+  };
+  return <Modal title={initial ? "Editar recurrente" : "Nuevo recurrente"} onClose={onClose}><form className="form" onSubmit={submit}>
+    <div className="segmented"><button type="button" className={form.type === "expense" ? "selected expense" : ""} onClick={() => setForm({ ...form, type: "expense", categoryId: "" })}>↙ Gasto</button><button type="button" className={form.type === "income" ? "selected income" : ""} onClick={() => setForm({ ...form, type: "income", categoryId: "" })}>↗ Ingreso</button></div>
+    <label>Nombre del concepto<input autoFocus required maxLength="60" placeholder={form.type === "income" ? "Ej. Sueldo" : "Ej. Gasto telefónico"} value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} /></label>
+    <label>Categoría<select required value={form.categoryId} onChange={(event) => setForm({ ...form, categoryId: event.target.value })}><option value="">Elegí una categoría</option>{categories.map((category) => <option value={category.id} key={category.id}>{category.name}</option>)}</select></label>
+    {!initial && <div className="form-row"><label>Importe inicial<input required type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0,00" /></label><label>Desde el mes<input required type="month" value={effectiveMonth} onChange={(event) => setEffectiveMonth(event.target.value)} /></label></div>}
+    {problem && <div className="form-error">{problem}</div>}
+    {!categories.length && <div className="form-hint">Necesitás una categoría antes de guardar. <NavLink to="/categories" onClick={onClose}>Crear categoría</NavLink></div>}
+    <div className="modal-actions"><button type="button" className="button ghost" onClick={onClose}>Cancelar</button><button className="button primary">{initial ? "Guardar cambios" : "Crear recurrente"}</button></div>
+  </form></Modal>;
+}
+
+function RecurringAmountModal({ item, wallet, onClose, onSaved }) {
+  const [amount, setAmount] = useState("");
+  const lastEffectiveMonth = [...(item.amountHistory || [])].sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth)).at(-1)?.effectiveMonth || today().slice(0, 7);
+  const [effectiveMonth, setEffectiveMonth] = useState(() => lastEffectiveMonth > today().slice(0, 7) ? lastEffectiveMonth : today().slice(0, 7));
+  const [problem, setProblem] = useState("");
+  const entries = [...(item.amountHistory || [])].sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth));
+  const previous = entries.filter((entry) => entry.effectiveMonth < effectiveMonth).at(-1);
+  const nextAmount = parseMoney(amount);
+  const change = previous?.amount ? ((nextAmount - previous.amount) / previous.amount) * 100 : null;
+  const submit = async (event) => {
+    event.preventDefault();
+    const cents = parseMoney(amount);
+    if (cents <= 0) { setProblem("Ingresá un importe mayor a cero."); return; }
+    const history = [...(item.amountHistory || []).filter((entry) => entry.effectiveMonth !== effectiveMonth), { id: id(), amount: cents, effectiveMonth, createdAt: new Date().toISOString() }].sort((a, b) => a.effectiveMonth.localeCompare(b.effectiveMonth));
+    if (await wallet.update("recurringItems", item.id, { amountHistory: history })) onSaved("Importe actualizado");
+    else setProblem("No se pudo guardar el nuevo importe.");
+  };
+  return <Modal title={`Actualizar “${item.name}”`} onClose={onClose}><form className="form" onSubmit={submit}>
+    <div className="form-row"><label>Nuevo importe<input autoFocus required type="number" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="0,00" /></label><label>Aplicar desde<input required type="month" min={lastEffectiveMonth} value={effectiveMonth} onChange={(event) => setEffectiveMonth(event.target.value)} /></label></div>
+    {change !== null && amount && <div className={`change-preview ${change === 0 ? "same" : change > 0 ? "up" : "down"}`}><strong>{change === 0 ? "Sin cambios" : `${change > 0 ? "Aumenta" : "Disminuye"} ${Math.abs(change).toFixed(1)}%`}</strong><span>{formatMoney(nextAmount - previous.amount)} respecto de {formatMoney(previous.amount)}</span></div>}
+    {problem && <div className="form-error">{problem}</div>}
+    <div className="modal-actions"><button type="button" className="button ghost" onClick={onClose}>Cancelar</button><button className="button primary">Guardar importe</button></div>
+  </form></Modal>;
 }
 
 function Accounts({ wallet, notify }) {
@@ -1051,8 +1329,8 @@ function AccountModal({ initial, wallet, onClose, onSaved }) {
 function Categories({ wallet, notify }) {
   const [edit, setEdit] = useState(null);
   const remove = async (c) => {
-    if (wallet.transactions.some((t) => t.categoryId === c.id)) {
-      notify("No podés eliminar una categoría con movimientos asociados");
+    if (wallet.transactions.some((t) => t.categoryId === c.id) || wallet.recurringItems.some((item) => item.categoryId === c.id)) {
+      notify("No podés eliminar una categoría que tiene movimientos o recurrentes asociados");
       return;
     }
     if (
@@ -1100,7 +1378,7 @@ function Categories({ wallet, notify }) {
                     <span className={`category-avatar color-${i % 6}`}>
                       {c.name.slice(0, 1).toUpperCase()}
                     </span>
-                    <strong>{c.name}</strong>
+                    <div className="category-row-copy"><strong>{c.name}</strong><NavLink className="category-recurring-link" to={`/recurrents?category=${encodeURIComponent(c.id)}${wallet.recurringItems.some((item) => item.categoryId === c.id) ? "" : "&create=1"}`}>{wallet.recurringItems.some((item) => item.categoryId === c.id) ? `${wallet.recurringItems.filter((item) => item.categoryId === c.id).length} recurrente(s)` : "Agregar recurrente"}</NavLink></div>
                     <div className="row-actions">
                       <button title="Editar" onClick={() => setEdit(c)}>
                         ✎
@@ -1146,11 +1424,11 @@ function CategoryModal({ initial, defaultType, wallet, onClose, onSaved }) {
     e.preventDefault();
     if (
       initial &&
-      wallet.transactions.some((t) => t.categoryId === initial.id) &&
+      (wallet.transactions.some((t) => t.categoryId === initial.id) || wallet.recurringItems.some((item) => item.categoryId === initial.id)) &&
       type !== initial.type
     ) {
       setProblem(
-        "No podés cambiar el tipo de una categoría que ya tiene movimientos.",
+        "No podés cambiar el tipo de una categoría que ya tiene movimientos o recurrentes.",
       );
       return;
     }

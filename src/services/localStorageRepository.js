@@ -2,6 +2,7 @@ const KEYS = {
   transactions: "walletapp.transactions.v1",
   accounts: "walletapp.accounts.v1",
   categories: "walletapp.categories.v1",
+  recurringItems: "walletapp.recurringItems.v1",
 };
 
 function read(collection) {
@@ -39,4 +40,5 @@ export const walletRepository = {
   transactions: createCollectionRepository("transactions"),
   accounts: createCollectionRepository("accounts"),
   categories: createCollectionRepository("categories"),
+  recurringItems: createCollectionRepository("recurringItems"),
 };

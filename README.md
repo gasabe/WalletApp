@@ -30,6 +30,9 @@ Vite muestra en la terminal la dirección local para abrir la aplicación. Para 
 - Categorías de ingresos y gastos administrables por separado.
 - Diseño adaptable a pantallas pequeñas y grandes, confirmación al eliminar y avisos de guardado.
 - Modo claro y oscuro, con la preferencia recordada en el navegador.
+- Conceptos recurrentes mensuales con historial de importes y variación porcentual.
+- Registro explícito del movimiento real desde un concepto recurrente, sin generar movimientos automáticos.
+- Copia del resumen del mes y los gastos por categoría, listo para pegar en WhatsApp.
 
 La aplicación abre sin datos de ejemplo. Creá primero una cuenta y categorías para comenzar a registrar movimientos.
 
@@ -47,7 +50,7 @@ src/
 
 ## Persistencia y dinero
 
-Las páginas consumen `useWallet`, que obtiene y modifica datos mediante `walletRepository`. El adaptador actual, `src/services/localStorageRepository.js`, implementa operaciones asíncronas de colección y guarda transacciones, cuentas y categorías en claves versionadas de LocalStorage. El adaptador puede sustituirse por uno HTTP conservando el contrato que usa la interfaz.
+Las páginas consumen `useWallet`, que obtiene y modifica datos mediante `walletRepository`. El adaptador actual, `src/services/localStorageRepository.js`, implementa operaciones asíncronas de colección y guarda transacciones, cuentas, categorías y conceptos recurrentes en claves versionadas de LocalStorage. El adaptador puede sustituirse por uno HTTP conservando el contrato que usa la interfaz.
 
 Los importes se guardan como enteros en centavos para evitar errores de redondeo de punto flotante. La moneda principal es ARS. Las cuentas y sus movimientos pueden indicar ARS o USD; el resumen principal solo suma cuentas ARS y no convierte monedas.
 
